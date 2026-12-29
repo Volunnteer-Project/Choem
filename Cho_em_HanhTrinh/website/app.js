@@ -12,6 +12,13 @@
     return;
   }
 
+  const prefersReducedMotion = Boolean(
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+  let filmstripFadeTimer = null;
+  let lightboxFadeTimer = null;
+  let lastFocusedEl = null;
+
   /* --------------------------------------------------------------------------
      1. VIETNAMESE UNICODE SAFETY NORMALIZER & QUOTE HIGHLIGHT FORMATTER
      -------------------------------------------------------------------------- */
@@ -250,7 +257,7 @@
             <span class="hero-card-badge">${escapeHtml(card.badge)}</span>
           </div>
           <div class="hero-card-footer">
-            <h2 class="hero-card-title">${formatRichText(card.title)}</h2>
+            <h3 class="hero-card-title">${formatRichText(card.title)}</h3>
             <p class="hero-card-meta">${escapeHtml(card.meta)}</p>
           </div>
         </article>
@@ -593,6 +600,22 @@
       });
     });
 
+    tabsContainer.addEventListener('keydown', (e) => {
+      const tabs = Array.from(tabsContainer.querySelectorAll('[data-season-idx]'));
+      const currentIdx = tabs.indexOf(document.activeElement);
+      if (currentIdx === -1) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        tabs[nextIdx].focus();
+        selectSeason(nextIdx, false);
+      }
+    });
+
     const indicator = document.getElementById('season-step-indicator');
     if (indicator) {
       indicator.textContent = `Mùa ${state.activeSeasonIndex + 1} / ${seasons.length}`;
@@ -605,6 +628,15 @@
     state.seasonPreviewPhoto = null;
     state.seasonPostCategory = 'all';
     state.seasonPhotoLimit = 12;
+
+    const targetSeason = seasons[safeIdx];
+    const targetHasVideos =
+      targetSeason &&
+      Array.isArray(targetSeason.resolved_videos) &&
+      targetSeason.resolved_videos.length > 0;
+    if (state.seasonSubTab === 'videos' && !targetHasVideos) {
+      state.seasonSubTab = 'photos';
+    }
 
     renderSeasonTabs();
     renderActiveSeasonWorkspace();
@@ -619,7 +651,12 @@
 
     if (scrollIntoView) {
       const hub = document.getElementById('seasons-hub');
-      if (hub) hub.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (hub) {
+        hub.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
     }
   }
 
@@ -710,7 +747,7 @@
           }
           <figcaption class="season-hero-caption">
             <span id="season-hero-caption-text"><strong>Khoảnh khắc tiêu biểu:</strong> ${formatRichText(activeHeroCaption)}</span>
-            <span class="meta-pill accent" id="season-hero-zoom-pill" style="cursor:pointer">Bấm để phóng to ↗</span>
+            <button type="button" class="meta-pill accent" id="season-hero-zoom-pill" style="cursor:pointer">Bấm để phóng to ↗</button>
           </figcaption>
         </figure>
 
@@ -794,38 +831,69 @@
     workspace.querySelectorAll('[data-filmstrip-src]').forEach((thumbBtn) => {
       thumbBtn.addEventListener('click', () => {
         const newSrc = thumbBtn.getAttribute('data-filmstrip-src');
-        if (!newSrc) return;
+        if (!newSrc || newSrc === (state.seasonPreviewPhoto || s.hero_photo)) return;
         state.seasonPreviewPhoto = newSrc;
         const mainImg = document.getElementById('season-main-preview-img');
         const capText = document.getElementById('season-hero-caption-text');
         const phObj = photoByPath.get(newSrc);
-        if (mainImg) {
-          mainImg.src = newSrc;
-          mainImg.className = getImgCropClass(newSrc);
+
+        const applyNewImage = () => {
+          if (mainImg) {
+            mainImg.src = newSrc;
+            mainImg.className = getImgCropClass(newSrc);
+          }
+          if (capText) {
+            const titleStr = (phObj && phObj.title_clean) || s.official_name;
+            capText.innerHTML = `<strong>Khoảnh khắc tiêu biểu:</strong> ${formatRichText(titleStr)}`;
+          }
+        };
+
+        if (mainImg && !prefersReducedMotion) {
+          if (filmstripFadeTimer) window.clearTimeout(filmstripFadeTimer);
+          mainImg.classList.add('img-crossfading');
+          filmstripFadeTimer = window.setTimeout(() => {
+            applyNewImage();
+            mainImg.classList.remove('img-crossfading');
+          }, 140);
+        } else {
+          applyNewImage();
         }
-        if (capText) {
-          const titleStr = (phObj && phObj.title_clean) || s.official_name;
-          capText.innerHTML = `<strong>Khoảnh khắc tiêu biểu:</strong> ${formatRichText(titleStr)}`;
-        }
+
         workspace.querySelectorAll('[data-filmstrip-src]').forEach((b) => {
           b.classList.toggle('active', b === thumbBtn);
         });
       });
     });
 
-    // Bind Sub-tab buttons
-    workspace.querySelectorAll('[data-subtab]').forEach((btn) => {
+    // Bind Sub-tab buttons (crossfade content without rebuilding the workspace)
+    const subtabButtons = workspace.querySelectorAll('[data-subtab]');
+    subtabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.seasonSubTab = btn.getAttribute('data-subtab') || 'photos';
-        renderActiveSeasonWorkspace();
+        const nextTab = btn.getAttribute('data-subtab') || 'photos';
+        if (nextTab === state.seasonSubTab) return;
+        state.seasonSubTab = nextTab;
+        subtabButtons.forEach((b) => {
+          const isActive = b === btn;
+          b.classList.toggle('active', isActive);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        renderSeasonSubTabContent(s, sPhotos, sPosts, sVideos);
+        const subtabContent = document.getElementById('season-subtab-content');
+        if (subtabContent && !prefersReducedMotion) {
+          subtabContent.classList.remove('subtab-panel-enter');
+          void subtabContent.offsetWidth;
+          subtabContent.classList.add('subtab-panel-enter');
+        }
       });
     });
 
     renderSeasonSubTabContent(s, sPhotos, sPosts, sVideos);
 
-    workspace.classList.remove('animate-fade-up');
-    void workspace.offsetWidth;
-    workspace.classList.add('animate-fade-up');
+    if (!prefersReducedMotion) {
+      workspace.classList.remove('animate-fade-up');
+      void workspace.offsetWidth;
+      workspace.classList.add('animate-fade-up');
+    }
   }
 
   function renderSeasonSubTabContent(s, sPhotos, sPosts, sVideos) {
@@ -1181,7 +1249,7 @@
               : `• Trao quà khuyến học và tổ chức hoạt động vui chơi cho các em nhỏ`;
 
           return `
-            <tr data-jump-season="${idx}" style="cursor:pointer" title="Nhấn để xem chi tiết ${escapeHtml(s.official_name)}">
+            <tr data-jump-season="${idx}" tabindex="0" role="button" style="cursor:pointer" title="Nhấn để xem chi tiết ${escapeHtml(s.official_name)}">
               <td>
                 <span class="table-season-pill">Mùa 0${s.season_number}</span><br />
                 <small style="color:var(--ink-500);font-family:var(--font-mono);font-size:0.72rem">${escapeHtml(formatShortMonthYear(s.event_date || s.start_date))}</small>
@@ -1199,9 +1267,16 @@
         .join('');
 
       tbody.querySelectorAll('[data-jump-season]').forEach((row) => {
-        row.addEventListener('click', () => {
+        const activate = () => {
           const idx = Number(row.getAttribute('data-jump-season')) || 0;
           selectSeason(idx, true);
+        };
+        row.addEventListener('click', activate);
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            activate();
+          }
         });
       });
     }
@@ -1243,7 +1318,7 @@
     const visibleEvents = shouldTruncate ? filtered.slice(0, defaultVisibleCount) : filtered;
 
     listEl.innerHTML = visibleEvents
-      .map((ev) => {
+      .map((ev, idx) => {
         const rawDate = ev.event_date || ev.date || '';
         const seasonId =
           ev.season_id ||
@@ -1251,9 +1326,13 @@
           'season_01';
         const sIndex = seasons.findIndex((s) => s.season_id === seasonId);
         const seasonNum = sIndex >= 0 ? sIndex + 1 : 1;
+        const cascadeClass = prefersReducedMotion ? '' : ' item-cascade-in';
+        const cascadeStyle = prefersReducedMotion
+          ? ''
+          : ` style="--cascade-delay:${Math.min(idx, 8) * 35}ms"`;
 
         return `
-          <li class="milestone-item" data-milestone-season="${sIndex >= 0 ? sIndex : 0}">
+          <li class="milestone-item${cascadeClass}" data-milestone-season="${sIndex >= 0 ? sIndex : 0}" tabindex="0" role="button"${cascadeStyle}>
             <span class="milestone-date">${escapeHtml(formatViDate(rawDate))} · Mùa 0${seasonNum}</span>
             <h4 class="milestone-title">${formatRichText(ev.title)}</h4>
             <p class="milestone-desc">${formatRichText(ev.description)}</p>
@@ -1287,9 +1366,16 @@
     }
 
     listEl.querySelectorAll('[data-milestone-season]').forEach((item) => {
-      item.addEventListener('click', () => {
+      const activate = () => {
         const idx = Number(item.getAttribute('data-milestone-season')) || 0;
         selectSeason(idx, true);
+      };
+      item.addEventListener('click', activate);
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
       });
     });
   }
@@ -1447,7 +1533,7 @@
         gridEl.innerHTML = visible
           .map(
             (ph, idx) => `
-            <article class="photo-card" data-archive-photo-idx="${idx}" tabindex="0" role="button" aria-label="Phóng to ảnh ${escapeHtml(ph.title_clean)}">
+            <article class="photo-card${prefersReducedMotion ? '' : ' item-cascade-in'}" data-archive-photo-idx="${idx}" tabindex="0" role="button" aria-label="Phóng to ảnh ${escapeHtml(ph.title_clean)}"${prefersReducedMotion ? '' : ` style="--cascade-delay:${Math.min(idx, 8) * 35}ms"`}>
               <div class="photo-thumb-wrap">
                 <img src="${escapeHtml(ph.local_path)}" alt="${escapeHtml(ph.title_clean)}" class="${getImgCropClass(ph.local_path)}" loading="lazy" />
                 <span class="photo-cat-tag">Mùa ${ph.season_number} · ${escapeHtml(ph.category_label)}</span>
@@ -1506,6 +1592,12 @@
       </div>`;
     } else {
       gridEl.innerHTML = visiblePosts.map((post) => renderPostCardHtml(post)).join('');
+      if (!prefersReducedMotion) {
+        gridEl.querySelectorAll('.post-card').forEach((card, idx) => {
+          card.style.setProperty('--cascade-delay', `${Math.min(idx, 8) * 35}ms`);
+          card.classList.add('item-cascade-in');
+        });
+      }
       bindPostCardInteractions(gridEl);
     }
 
@@ -1520,6 +1612,7 @@
 
   function openLightbox(photoList, startIndex) {
     if (!Array.isArray(photoList) || photoList.length === 0) return;
+    lastFocusedEl = document.activeElement;
     state.lightboxList = photoList;
     state.lightboxIndex = Math.max(0, Math.min(photoList.length - 1, startIndex));
 
@@ -1527,7 +1620,7 @@
     if (!modal) return;
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
-    updateLightboxSlide();
+    updateLightboxSlide(false);
 
     const closeBtn = document.getElementById('lightbox-close');
     if (closeBtn) closeBtn.focus();
@@ -1538,16 +1631,20 @@
     if (!modal) return;
     modal.hidden = true;
     document.body.style.overflow = '';
+    if (lastFocusedEl && lastFocusedEl.isConnected && typeof lastFocusedEl.focus === 'function') {
+      lastFocusedEl.focus();
+    }
+    lastFocusedEl = null;
   }
 
   function stepLightbox(delta) {
     const list = state.lightboxList || [];
     if (list.length === 0) return;
     state.lightboxIndex = (state.lightboxIndex + delta + list.length) % list.length;
-    updateLightboxSlide();
+    updateLightboxSlide(true);
   }
 
-  function updateLightboxSlide() {
+  function updateLightboxSlide(withFade) {
     const list = state.lightboxList || [];
     const item = list[state.lightboxIndex];
     if (!item) return;
@@ -1563,8 +1660,21 @@
     const fbLink = document.getElementById('lightbox-fb-link');
 
     if (imgEl) {
-      imgEl.src = item.local_path;
-      imgEl.alt = item.title_clean || item.season_name;
+      const nextSrc = item.local_path;
+      const nextAlt = item.title_clean || item.season_name;
+      if (withFade && !prefersReducedMotion) {
+        if (lightboxFadeTimer) window.clearTimeout(lightboxFadeTimer);
+        imgEl.classList.add('img-crossfading');
+        lightboxFadeTimer = window.setTimeout(() => {
+          imgEl.src = nextSrc;
+          imgEl.alt = nextAlt;
+          imgEl.classList.remove('img-crossfading');
+        }, 130);
+      } else {
+        imgEl.classList.remove('img-crossfading');
+        imgEl.src = nextSrc;
+        imgEl.alt = nextAlt;
+      }
     }
     if (seasonBadge) seasonBadge.textContent = item.season_name || `Mùa ${item.season_number}`;
     if (catBadge) catBadge.textContent = item.category_label || 'Hình ảnh kỷ niệm';
@@ -1603,6 +1713,21 @@
       if (e.key === 'Escape') closeLightbox();
       if (e.key === 'ArrowLeft') stepLightbox(-1);
       if (e.key === 'ArrowRight') stepLightbox(1);
+      if (e.key === 'Tab') {
+        const focusables = Array.from(
+          modal.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
   }
 
@@ -1711,8 +1836,6 @@
     const counters = Array.from(document.querySelectorAll('.counter-num[data-count-target]'));
     if (counters.length === 0) return;
 
-    const prefersReducedMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReducedMotion || !('IntersectionObserver' in window)) return;
 
     const animateCounter = (el) => {
@@ -1764,8 +1887,6 @@
   }
 
   function initScrollReveal() {
-    const prefersReducedMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReducedMotion || !('IntersectionObserver' in window)) return;
 
     const groups = [
@@ -1783,10 +1904,16 @@
     ];
 
     const targets = [];
+    const vh = window.innerHeight || document.documentElement.clientHeight || 900;
     groups.forEach((g) => {
       const nodes = Array.from(document.querySelectorAll(g.selector));
       nodes.forEach((node, idx) => {
         node.classList.add('reveal-on-scroll');
+        const rect = node.getBoundingClientRect();
+        if (rect.top < vh * 0.96 && rect.bottom > 0) {
+          node.classList.add('is-visible');
+          return;
+        }
         if (g.stagger > 0) {
           node.style.setProperty('--reveal-delay', `${Math.min(idx, 6) * g.stagger}ms`);
         }
@@ -1821,25 +1948,8 @@
     if (!audio || !widget) return;
 
     audio.volume = 0.5;
-    let userPausedManually = false;
+    let userStarted = false;
     let pausedByVideo = false;
-    let unlocked = false;
-
-    const unlockEvents = [
-      'pointerdown',
-      'touchstart',
-      'click',
-      'keydown',
-      'wheel',
-      'scroll',
-      'mousemove',
-    ];
-
-    const removeUnlockListeners = () => {
-      unlockEvents.forEach((evt) => {
-        window.removeEventListener(evt, tryAutoUnlock, { capture: true });
-      });
-    };
 
     const syncUi = () => {
       const playing = !audio.paused && !audio.ended;
@@ -1847,60 +1957,38 @@
       if (playIcon) playIcon.textContent = playing ? '❚❚' : '▶';
       if (statusSub) {
         statusSub.textContent = playing
-          ? 'Đen Vâu ft. PiaLinh · Bấm để dừng'
-          : 'Đen Vâu ft. PiaLinh · Đã tạm dừng';
+          ? 'Đen Vâu ft. PiaLinh · Đang phát'
+          : 'Đen Vâu ft. PiaLinh · Nhấn để phát';
       }
     };
 
     const togglePlayback = (e) => {
       if (e) e.stopPropagation();
-      unlocked = true;
-      removeUnlockListeners();
       if (audio.paused) {
-        userPausedManually = false;
+        userStarted = true;
         audio.play().then(syncUi).catch(syncUi);
       } else {
-        userPausedManually = true;
+        userStarted = false;
         audio.pause();
         syncUi();
       }
     };
 
     if (toggleBtn) toggleBtn.addEventListener('click', togglePlayback);
-    if (metaTrigger) {
-      metaTrigger.addEventListener('click', togglePlayback);
-      metaTrigger.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          togglePlayback(e);
-        }
-      });
-    }
+    if (metaTrigger) metaTrigger.addEventListener('click', togglePlayback);
 
     if (collapseBtn) {
       collapseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const collapsed = widget.classList.toggle('is-collapsed');
         collapseBtn.textContent = collapsed ? '+' : '–';
+        collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         collapseBtn.setAttribute('aria-label', collapsed ? 'Mở rộng trình phát nhạc' : 'Thu gọn trình phát nhạc');
       });
     }
 
     audio.addEventListener('play', syncUi);
     audio.addEventListener('pause', syncUi);
-
-    function tryAutoUnlock(ev) {
-      if (unlocked || userPausedManually || pausedByVideo) return;
-      if (ev && ev.target && ev.target.closest && ev.target.closest('#music-widget, video')) return;
-      audio
-        .play()
-        .then(() => {
-          unlocked = true;
-          removeUnlockListeners();
-          syncUi();
-        })
-        .catch(() => {});
-    }
 
     // Pause background music automatically when a documentary video plays
     document.addEventListener(
@@ -1922,7 +2010,7 @@
     document.addEventListener(
       'pause',
       (e) => {
-        if (e.target && e.target.tagName === 'VIDEO' && pausedByVideo && !userPausedManually) {
+        if (e.target && e.target.tagName === 'VIDEO' && pausedByVideo && userStarted) {
           const anyVideoPlaying = Array.from(document.querySelectorAll('video')).some((v) => !v.paused);
           if (!anyVideoPlaying) {
             pausedByVideo = false;
@@ -1933,19 +2021,7 @@
       true
     );
 
-    // Attempt immediate autoplay on page open; fallback to instant start on first movement/scroll/click
-    audio
-      .play()
-      .then(() => {
-        unlocked = true;
-        syncUi();
-      })
-      .catch(() => {
-        syncUi();
-        unlockEvents.forEach((evt) => {
-          window.addEventListener(evt, tryAutoUnlock, { capture: true, passive: true });
-        });
-      });
+    syncUi();
   }
 
   /* --------------------------------------------------------------------------

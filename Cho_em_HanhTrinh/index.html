@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#FAF6F0" />
   <title>DỰ ÁN “CHO EM” (2023 – 2026) — Hành trình 7 mùa thiện nguyện vì trẻ em vùng cao</title>
   <meta name="description" content="Trang giới thiệu hành trình 7 mùa thiện nguyện của dự án CHO EM (2023–2026) — khởi nguồn từ học sinh Trường THPT Chuyên Lê Quý Đôn cùng học sinh Quảng Trị hướng về trẻ em vùng cao." />
@@ -482,11 +482,11 @@
 
       <div class="lightbox-body">
         <div class="lightbox-media-pane">
-          <img id="lightbox-image" src="" alt="" class="lightbox-img" />
+          <img id="lightbox-image" alt="" class="lightbox-img" />
         </div>
         <div class="lightbox-info-pane">
           <time class="lightbox-date" id="lightbox-date"></time>
-          <h3 class="lightbox-title" id="lightbox-title"></h3>
+          <h2 class="lightbox-title" id="lightbox-title"></h2>
           <div class="lightbox-caption" id="lightbox-caption"></div>
           <div class="lightbox-hashtags" id="lightbox-hashtags"></div>
           <div class="lightbox-actions">
@@ -501,22 +501,22 @@
 
   <!-- FLOATING MUSIC PLAYER (BOTTOM-RIGHT): NẤU ĂN CHO EM — ĐEN VÂU FT. PIALINH -->
   <aside class="music-widget" id="music-widget" aria-label="Trình phát nhạc nền Nấu ăn cho em - Đen Vâu">
-    <audio id="bg-audio" src="assets/audio/nau-an-cho-em.mp3" autoplay loop preload="auto"></audio>
+    <audio id="bg-audio" src="assets/audio/nau-an-cho-em.mp3" loop preload="metadata"></audio>
     <div class="music-pill">
-      <button type="button" class="music-disc-btn" id="music-toggle-btn" aria-label="Phát hoặc tạm dừng bài hát Nấu ăn cho em">
+      <button type="button" class="music-disc-btn" id="music-toggle-btn" tabindex="-1" aria-label="Phát hoặc tạm dừng bài hát Nấu ăn cho em">
         <img src="Ảnh/Anh1.jpg" alt="Đĩa nhạc Nấu ăn cho em" class="music-disc-img" width="40" height="40" />
         <span class="music-play-icon" id="music-play-icon" aria-hidden="true">▶</span>
       </button>
-      <div class="music-meta" id="music-meta-trigger" role="button" tabindex="0" aria-label="Bấm để phát hoặc tạm dừng nhạc">
-        <div class="music-title-row">
+      <button type="button" class="music-meta" id="music-meta-trigger" aria-label="Bấm để phát hoặc tạm dừng nhạc">
+        <span class="music-title-row">
           <span class="eq-bars" aria-hidden="true">
             <span></span><span></span><span></span><span></span>
           </span>
           <strong class="music-track-title">Nấu ăn cho em</strong>
-        </div>
-        <span class="music-track-artist" id="music-status-sub">Đen Vâu ft. PiaLinh · Đang phát</span>
-      </div>
-      <button type="button" class="music-collapse-btn" id="music-collapse-btn" aria-label="Thu gọn trình phát nhạc" title="Thu gọn / Mở rộng">
+        </span>
+        <span class="music-track-artist" id="music-status-sub">Đen Vâu ft. PiaLinh · Nhấn để phát</span>
+      </button>
+      <button type="button" class="music-collapse-btn" id="music-collapse-btn" aria-expanded="true" aria-label="Thu gọn trình phát nhạc" title="Thu gọn / Mở rộng">
         –
       </button>
     </div>
